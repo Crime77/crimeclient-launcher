@@ -187,7 +187,7 @@ pub enum MinecraftAuthenticationError {
     NoSessionId,
     #[error("Error reading user hash")]
     NoUserHash,
-    #[error("This Microsoft account does not have a Minecraft Java Edition license. You may only have Bedrock Edition.")]
+    #[error("This Microsoft account does not have Minecraft Java Edition (or no player name yet). If it does own Java, start the official Minecraft Launcher once with this account and pick a name, then try again.")]
     NoMinecraftLicense,
     #[error("{0}")]
     XboxError(String),
@@ -2147,8 +2147,25 @@ async fn minecraft_entitlements(
     });
 
     if !has_java_license {
-        info!("No Minecraft Java license found. Entitlements: {:?}", entitlements.items);
-        return Err(MinecraftAuthenticationError::NoMinecraftLicense);
+        // CrimeClient: the license list comes back empty for some accounts that do own the game (Game Pass,
+        // old migrated Mojang accounts); like Prism, a Java profile counts as ownership. The game servers check
+        // ownership on join anyway.
+        match minecraft_profile(token).await {
+            Ok(profile) if profile.id.is_some() => {
+                info!(
+                    "No license entitlement listed ({:?}), but the account has a Java profile; accepting it",
+                    entitlements.items
+                );
+            }
+            other => {
+                info!(
+                    "No Minecraft Java license found. Entitlements: {:?}, profile lookup ok: {}",
+                    entitlements.items,
+                    other.is_ok()
+                );
+                return Err(MinecraftAuthenticationError::NoMinecraftLicense);
+            }
+        }
     }
 
     Ok(entitlements)
